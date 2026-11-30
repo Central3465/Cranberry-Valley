@@ -1,0 +1,205 @@
+import Phaser from "phaser"
+import { io } from "socket.io-client"
+
+const SERVER_URL = import.meta.env.DEV ? "http://localhost:3000" : window.location.origin
+
+class FarmScene extends Phaser.Scene {
+    constructor() {
+        super("FarmScene")
+
+        this.players = new Map()
+
+        this.localPlayer = null
+        this.localId = null
+        this.playerName = null
+        this.lastSent = 0
+        this.wasMoving = false
+    }
+
+    create() {
+        this.cameras.main.setBackgroundColor("#83b96c")
+
+        const grass = this.add.graphics()
+
+        for (let i = 0; i < 250; i++) {
+            const x = Phaser.Math.Between(20, 940)
+            const y = Phaser.Math.Between(20, 620)
+
+            grass.fillStyle(0x6fa65e, 0.5)
+            grass.fillCircle(x,y,2)
+        }
+
+        this.add.rectangle(480, 240, 600, 65, 0xc9a477)
+
+        this.add.rectangle(480, 410, 390, 265, 0x638b50)
+
+        this.add.text(480, 270, "Your Community Farm", { fontSize: "16px", fontFamily: "Arial", color: "#ffffff", fontStyle: "bold"}).setOrigin(0.5)
+
+        for (let row = 0; row < 3; row++) {
+            for (let col = 0; col < 4; col++) {
+                const x = 360 + col * 80
+                const y = 340 + row * 75
+
+                this.add.rectangle(x,y,58,48,0x87552f).setStrokeStyle(2, 0x604027)
+            }
+        }
+
+        this.add.text(24, 20, "Cranberry Valley", { fontSize: "26px", fontFamily: "Arial", fontStyle: "bold", color: "#ffffff", stroke: "#31513b", strokeThickness: 5})
+
+        this.playerCount = this.add.text(26, 56, "Connecting...", { fontSize: "14px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3})
+
+        this.add.text(480, 610, "WASD / Arrow Keys to move", { fontSize: "13px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3}).setOrigin(0.5)
+
+        this.cursors = this.input.keyboard.createCursorKeys()
+
+        this.keys = this.input.keyboard.addKeys("W,A,S,D")
+
+        this.socket = io(SERVER_URL)
+
+        this.socket.on("connect", () => {
+            // Only ask for a name once; reconnects reuse it
+            if (!this.playerName) {
+                this.playerName = (window.prompt("Welcome to Cranberry Valley! What's your name?") || "Farmer").trim().slice(0,16) || "Farmer"
+            }
+            this.socket.emit("player:join", this.playerName)
+        })
+
+        this.socket.on("connect_error", (error) => {
+            console.error("Multiplayer connection failed:", error.message)
+            this.playerCount.setText("Connection failed. Retrying....")
+        })
+
+        this.socket.on("world:state", (world) => {
+            this.localId = this.socket.id
+
+            // Drop stale sprites (e.g. our own old sprite after a reconnect)
+            const liveIds = new Set(world.players.map((player) => player.id))
+            for (const [id, container] of this.players) {
+                if (!liveIds.has(id)) {
+                    container.destroy()
+                    this.players.delete(id)
+                }
+            }
+
+            world.players.forEach((player) => { this.addPlayer(player)})
+
+            this.localPlayer = this.players.get(this.localId)
+
+            this.updatePlayerCount()
+        })
+
+        this.socket.on("player:joined", (player) => {
+            this.addPlayer(player)
+            this.updatePlayerCount()
+        })
+
+        this.socket.on("player:moved", (data) => {
+            const player = this.players.get(data.id)
+
+            if (player && data.id !== this.localId) {
+                player.setPosition(data.x, data.y)
+            }
+        })
+
+        this.socket.on("player:left", (id) => {
+            const player = this.players.get(id)
+
+            if (player) {
+                player.destroy()
+                this.players.delete(id)
+            }
+
+            this.updatePlayerCount()
+        })
+
+        this.socket.on("server:full", () => {
+            this.playerCount.setText("Farm is full! Try again later!")
+        })
+
+        this.events.once("shutdown", () => {
+            this.socket.disconnect()
+        })
+    }
+
+    addPlayer(data) {
+        if (this.players.has(data.id)) return
+
+        const body = this.add.circle(0, 0, 14, data.color)
+
+        body.setStrokeStyle(3, 0xffffff)
+
+        const name = this.add.text(0, -30, data.name, { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 4}).setOrigin(0.5)
+
+        const container = this.add.container(data.x, data.y, [body, name])
+
+        container.setDepth(10)
+
+        this.players.set(data.id, container)
+    }
+
+    updatePlayerCount() {
+        this.playerCount.setText(`Farmers online: ${this.players.size}/10`)
+    }
+
+    update(time, delta) {
+        if (!this.localPlayer || !this.socket.connected) {
+            return
+        }
+
+        let vx = 0
+        let vy = 0
+
+        if (this.cursors.left.isDown || this.keys.A.isDown) vx--
+        if (this.cursors.right.isDown || this.keys.D.isDown) vx++
+        if (this.cursors.up.isDown || this.keys.W.isDown) vy--
+        if (this.cursors.down.isDown || this.keys.S.isDown) vy++
+        
+        if (vx === 0 && vy === 0) {
+            // Send the final resting position so the server isn't left behind
+            if (this.wasMoving) {
+                this.sendPosition(time)
+                this.wasMoving = false
+            }
+            return
+        }
+
+        this.wasMoving = true
+
+        const direction = new Phaser.Math.Vector2(vx, vy).normalize()
+
+        const speed = 180
+
+        this.localPlayer.x += direction.x * speed * delta / 1000
+        this.localPlayer.y += direction.y * speed * delta / 1000
+
+        // Must match the bounds enforced by the server
+        this.localPlayer.x = Phaser.Math.Clamp(this.localPlayer.x, 20, 940)
+        this.localPlayer.y = Phaser.Math.Clamp(this.localPlayer.y, 20, 620)
+
+        if (time - this.lastSent > 50) {
+            this.sendPosition(time)
+        }
+    }
+
+    sendPosition(time) {
+        this.socket.emit("player:move", {
+            x: this.localPlayer.x,
+            y: this.localPlayer.y
+        })
+
+        this.lastSent = time
+    }
+}
+
+export function startGame() {
+    new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: "game",
+        width: 960,
+        height: 640,
+        backgroundColor: "#83b96c",
+        pixelArt: true,
+        scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH},
+        scene: [FarmScene]
+    })
+}

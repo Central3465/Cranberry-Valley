@@ -1,0 +1,104 @@
+import express from "express"
+import { createServer } from "http"
+import { Server } from "socket.io"
+import path from "path"
+import { fileURLToPath } from "url"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+const app = express()
+const httpServer = createServer(app)
+
+const io = new Server(httpServer, {
+    cors: { origin: "http://localhost:5173", methods: ["GET", "POST"] }
+})
+
+app.use(express.static(path.join(__dirname, "dist")))
+
+const players = new Map()
+
+const PORT = process.env.PORT || 3000
+
+const WORLD = { width: 960, height: 640 }
+const MAX_PLAYERS = 10
+const MAX_STEP = 30 // max distance a player may move per update
+
+io.on("connection", (socket) => {
+    console.log(`Player connected: ${socket.id}`)
+
+    socket.on("player:join", (rawName) => {
+        if (players.has(socket.id)) return // already joined
+
+        if (players.size >= MAX_PLAYERS) {
+            socket.emit("server:full")
+            socket.disconnect(true)
+            return
+        }
+
+        const name = typeof rawName === "string" ? rawName.trim().slice(0, 16) || "Farmer" : "Farmer"
+
+        const player = {
+            id: socket.id,
+            name,
+            x: 480,
+            y: 180,
+            color: Math.floor(Math.random() * 0xffffff)
+        }
+
+        players.set(socket.id, player)
+
+        // Send the full roster (including this player) to the joiner
+        socket.emit("world:state", {
+            players: Array.from(players.values())
+        })
+
+        socket.broadcast.emit("player:joined", player)
+
+        console.log(`${name} joined Cranberry Valley`)
+    })
+
+    socket.on("player:move", (position) => {
+        const player = players.get(socket.id)
+
+        if (!player) return
+
+        if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y)) return
+
+        const targetX = Math.max(20, Math.min(WORLD.width - 20, position.x))
+        const targetY = Math.max(20, Math.min(WORLD.height - 20, position.y))
+
+        const dx = targetX - player.x
+        const dy = targetY - player.y
+        const dist = Math.hypot(dx, dy)
+
+        // Basic movement validation: cap how far a single update can move the player.
+        // Clamping the step (instead of rejecting it) keeps the server from getting
+        // stuck behind a client that moved too far in one update (e.g. after a lag spike).
+        if (dist > MAX_STEP) {
+            const scale = MAX_STEP / dist
+            player.x += dx * scale
+            player.y += dy * scale
+        } else {
+            player.x = targetX
+            player.y = targetY
+        }
+
+        socket.broadcast.emit("player:moved", {
+            id: socket.id,
+            x: player.x,
+            y: player.y
+        })
+    })
+
+    socket.on("disconnect", () => {
+        players.delete(socket.id)
+
+        socket.broadcast.emit("player:left", socket.id)
+
+        console.log(`Player disconnected: ${socket.id}`)
+    })
+})
+
+httpServer.listen(PORT, "0.0.0.0", () => {
+    console.log(`Cranberry Valley server running on port ${PORT}`)
+})
