@@ -97,7 +97,8 @@ class FarmScene extends Phaser.Scene {
             const player = this.players.get(data.id)
 
             if (player && data.id !== this.localId) {
-                player.setPosition(data.x, data.y)
+                player.targetX = data.x
+                player.targetY = data.y
             }
         })
 
@@ -134,6 +135,9 @@ class FarmScene extends Phaser.Scene {
 
         container.setDepth(10)
 
+        container.targetX = data.x
+        container.targetY = data.y
+
         this.players.set(data.id, container)
     }
 
@@ -168,6 +172,14 @@ class FarmScene extends Phaser.Scene {
         const direction = new Phaser.Math.Vector2(vx, vy).normalize()
 
         const speed = 180
+
+        this.players.forEach((player, id) => {
+            if (id === this.localId) return
+
+            player.x = Phaser.Math.Linear(player.x, player.targetX, 0.2)
+
+            player.y = Phaser.Math.Linear(player.y, player.targetY, 0.2)
+        })
 
         this.localPlayer.x += direction.x * speed * delta / 1000
         this.localPlayer.y += direction.y * speed * delta / 1000
