@@ -12,6 +12,7 @@ class FarmScene extends Phaser.Scene {
         this.localPlayer = null
         this.localId = null
         this.playerName = null
+        this.playerColor = 0x477cbd // default blue
         this.lastSent = 0
         this.wasMoving = false
     }
@@ -68,10 +69,17 @@ class FarmScene extends Phaser.Scene {
             // Only ask for a name once; reconnects reuse it
             if (!this.playerName) {
                 this.playerName = (window.prompt("Welcome to Cranberry Valley! What's your name?") || "Farmer").trim().slice(0,16) || "Farmer"
+
+                const colorInput = (window.prompt("Pick a shirt colour (needs to be in hex, e.g: #ff8844). Leave blank for a random colour!", "") || "").trim()
+                if (/^#?[0-9a-fA-F]{6}$/.test(colorInput)) {
+                    this.playerColor = parseInt(colorInput.replace("#", ""), 16)
+                } else {
+                    this.playerColor = Math.floor(Math.random() * 0xffffff)
+                }
             }
             this.connectionStatus.setText("Connected")
             this.connectionStatus.setColor("#a8ffae")
-            this.socket.emit("player:join", this.playerName)
+            this.socket.emit("player:join", { name: this.playerName, color: this.playerColor})
         })
 
         this.socket.on("connect_error", (error) => {
@@ -207,10 +215,28 @@ class FarmScene extends Phaser.Scene {
             this.chatInput.setText("> " + this.chatBuffer)
         })
 
-        this.socket.on("chat:message", ({ id, name, text }) => {
+        this.socket.on("chat:message", ({ id, name, text, color }) => {
             const prefix = id === this.localId ? "You" : name
-            this.appendChat(`${prefix}: ${text}`)
+            const c = color ?? 0x477cbd
+            const square = this.pickSquare(c)
+            this.appendChat(`${square} ${prefix}: ${text}`)
         })
+    }
+
+    // map color to closest coloured square emoji because phaser text object not support bbcode
+    // emoji squares is the simplest to implement and to code instead of manually making the text as coloured
+    pickSquare(hex) {
+        const palette = [[0x3b82f6, "🟦"], [0x22c55e, "🟩"], [0xeab308, "🟨"], [0xf97316, "🟧"], [0xef4444, "🟥"], [0xa855f7, "🟪"], [0x78350f, "🟫"],
+            [0x111111, "⬛"], [0xffffff, "⬜"]
+        ]
+        const r = (hex >> 16) & 0xff, g = (hex >> 8) & 0xff, b = hex & 0xff
+        let best = "🟦", bestDist = Infinity
+        for (const [p, square] of palette) {
+            const pr = (p >> 16) & 0xff, pg = (p >> 8) & 0xff, pb = p & 0xff
+            const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
+            if (d < bestDist) { bestDist = d; best = square }
+        }
+        return best
     }
 
     addPlayer(data) {
@@ -227,7 +253,7 @@ class FarmScene extends Phaser.Scene {
 
         const legs = this.add.rectangle(0, 9, 12, 10, 0x51402f)
 
-        const clothes = this.add.rectangle(0, 1, 19, 17, 0x477cbd)
+        const clothes = this.add.rectangle(0, 1, 19, 17, data.color ?? 0x477cbd) // default to blue
 
         const head = this.add.circle(0, -12, 9, 0xf0c69b)
 

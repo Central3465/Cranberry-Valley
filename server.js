@@ -28,7 +28,7 @@ const CHAT_COOLDOWN_MS = 750
 io.on("connection", (socket) => {
     console.log(`Player connected: ${socket.id}`)
 
-    socket.on("player:join", (rawName) => {
+    socket.on("player:join", (data) => {
         if (players.has(socket.id)) return // already joined
 
         if (players.size >= MAX_PLAYERS) {
@@ -37,14 +37,22 @@ io.on("connection", (socket) => {
             return
         }
 
+        const rawName = typeof data === "string" ? data : data?.name
+        const rawColor = typeof data === "object" ? data?.color : undefined
+
         const name = typeof rawName === "string" ? rawName.trim().slice(0, 16) || "Farmer" : "Farmer"
+
+        let color = Math.floor(Math.random() * 0xffffff)
+        if (Number.isInteger(rawColor) && rawColor >= 0 && rawColor <= 0xffffff) {
+            color = rawColor
+        }
 
         const player = {
             id: socket.id,
             name,
             x: 480,
             y: 180,
-            color: Math.floor(Math.random() * 0xffffff)
+            color
         }
 
         players.set(socket.id, player)
@@ -108,7 +116,7 @@ io.on("connection", (socket) => {
         if (now - (socket.lastChatAt || 0) < CHAT_COOLDOWN_MS) return
         socket.lastChatAt = now
 
-        io.emit("chat:message", { id: player.id, name: player.name, text})
+        io.emit("chat:message", { id: player.id, name: player.name, color: player.color, text})
     })
 })
 
