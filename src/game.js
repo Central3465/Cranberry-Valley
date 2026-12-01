@@ -76,7 +76,7 @@ class FarmScene extends Phaser.Scene {
 
         this.socket.on("connect_error", (error) => {
             console.error("Multiplayer connection failed:", error.message)
-            this.playerCount.setText("Connection failed. Retrying....")
+            this.playerCount.setText("Connection failed. Retrying...")
         })
 
         this.socket.on("disconnect", () => {
@@ -84,7 +84,7 @@ class FarmScene extends Phaser.Scene {
             this.connectionStatus.setColor("#ffaaaa")
         })
 
-        this.socket.on("reconnect_attempt", () => {
+        this.socket.io.on("reconnect_attempt", () => {
             this.connectionStatus.setText("Reconnecting...")
             this.connectionStatus.setColor("#fff2a6")
         })
@@ -151,7 +151,7 @@ class FarmScene extends Phaser.Scene {
         this.chatLog = []
         this.chatMaxLines = 6
 
-        this.chatText = this.add.text(16, 490, "", { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 3, lineSpacing: 3, wordWrap: { width: 400}}).setDepth(20)
+        this.chatText = this.add.text(16, 592, "", { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 3, lineSpacing: 3, wordWrap: { width: 400}}).setOrigin(0, 1).setDepth(20)
 
         this.chatInput = this.add.text(16, 600, "", { fontSize: "14px", fontFamily: "Arial", color: "#ffffff", backgroundColor: "#31513b", padding: { x: 8, y: 6}}).setDepth(20).setVisible(false)
 
@@ -170,7 +170,7 @@ class FarmScene extends Phaser.Scene {
 
         this.input.keyboard.on("keydown-ENTER", () => {
             if (!this.chatTyping) {
-                this.chatTyping = false
+                this.chatTyping = true
                 this.chatBuffer = ""
                 this.chatInput.setText("").setVisible(true)
                 return
@@ -214,7 +214,12 @@ class FarmScene extends Phaser.Scene {
     }
 
     addPlayer(data) {
-        if (this.players.has(data.id)) return
+        const existing = this.players.get(data.id)
+        if (existing) {
+            existing.targetX = data.x
+            existing.targetY = data.y
+            return
+        }
 
         const body = this.add.container(0, 0)
 
@@ -247,20 +252,28 @@ class FarmScene extends Phaser.Scene {
     }
 
     update(time, delta) {
+        this.players.forEach((player, id) => {
+            if (id === this.localId) return
+
+            player.x = Phaser.Math.Linear(player.x, player.targetX, 0.2)
+
+            player.y = Phaser.Math.Linear(player.y, player.targetY, 0.2)
+        })
+
         if (!this.localPlayer || !this.socket.connected) {
             return
         }
 
-        if (this.chatTyping) return // freeze movement whilst chatting
-
         let vx = 0
         let vy = 0
 
-        if (this.cursors.left.isDown || this.keys.A.isDown) vx--
-        if (this.cursors.right.isDown || this.keys.D.isDown) vx++
-        if (this.cursors.up.isDown || this.keys.W.isDown) vy--
-        if (this.cursors.down.isDown || this.keys.S.isDown) vy++
-        
+        if (!this.chatTyping) {
+            if (this.cursors.left.isDown || this.keys.A.isDown) vx--
+            if (this.cursors.right.isDown || this.keys.D.isDown) vx++
+            if (this.cursors.up.isDown || this.keys.W.isDown) vy--
+            if (this.cursors.down.isDown || this.keys.S.isDown) vy++
+        }
+
         if (vx === 0 && vy === 0) {
             // Send the final resting position so the server isn't left behind
             if (this.wasMoving) {
@@ -275,14 +288,6 @@ class FarmScene extends Phaser.Scene {
         const direction = new Phaser.Math.Vector2(vx, vy).normalize()
 
         const speed = 180
-
-        this.players.forEach((player, id) => {
-            if (id === this.localId) return
-
-            player.x = Phaser.Math.Linear(player.x, player.targetX, 0.2)
-
-            player.y = Phaser.Math.Linear(player.y, player.targetY, 0.2)
-        })
 
         this.localPlayer.x += direction.x * speed * delta / 1000
         this.localPlayer.y += direction.y * speed * delta / 1000
