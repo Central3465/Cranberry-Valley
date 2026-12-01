@@ -54,6 +54,12 @@ class FarmScene extends Phaser.Scene {
 
         this.keys = this.input.keyboard.addKeys("W,A,S,D")
 
+        this.showNotification = (message) => {
+            const notification = this.add.text(480, 105, message, { fontSize: "16px", color: "#ffffff", backgroundColor: "#31513b", padding: { x: 12, y: 8}}).setOrigin(0.5)
+
+            this.tweens.add({ targets: notification, alpha: 0, y: 85, delay: 1800, duration: 500, onComplete: () => notification.destroy()})
+        }
+
         this.connectionStatus = this.add.text(26, 82, "Connecting...", { fontSize: "13px", color: "#fff2a6", stroke: "#31513b", strokeThickness: 3})
 
         this.socket = io(SERVER_URL)
@@ -105,6 +111,8 @@ class FarmScene extends Phaser.Scene {
         this.socket.on("player:joined", (player) => {
             this.addPlayer(player)
             this.updatePlayerCount()
+
+            this.showNotification(`${player.name} joined the farm!`)
         })
 
         this.socket.on("player:moved", (data) => {
@@ -120,8 +128,13 @@ class FarmScene extends Phaser.Scene {
             const player = this.players.get(id)
 
             if (player) {
+                const name = player.list[1]?.text || "Player123ABC"
+
                 player.destroy()
+
                 this.players.delete(id)
+
+                this.showNotification(`${name} left the farm!`)
             }
 
             this.updatePlayerCount()
