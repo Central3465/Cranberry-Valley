@@ -54,6 +54,8 @@ class FarmScene extends Phaser.Scene {
 
         this.keys = this.input.keyboard.addKeys("W,A,S,D")
 
+        this.connectionStatus = this.add.text(26, 82, "Connecting...", { fontSize: "13px", color: "#fff2a6", stroke: "#31513b", strokeThickness: 3})
+
         this.socket = io(SERVER_URL)
 
         this.socket.on("connect", () => {
@@ -61,12 +63,24 @@ class FarmScene extends Phaser.Scene {
             if (!this.playerName) {
                 this.playerName = (window.prompt("Welcome to Cranberry Valley! What's your name?") || "Farmer").trim().slice(0,16) || "Farmer"
             }
+            this.connectionStatus.setText("Connected")
+            this.connectionStatus.setColor("#a8ffae")
             this.socket.emit("player:join", this.playerName)
         })
 
         this.socket.on("connect_error", (error) => {
             console.error("Multiplayer connection failed:", error.message)
             this.playerCount.setText("Connection failed. Retrying....")
+        })
+
+        this.socket.on("disconnect", () => {
+            this.connectionStatus.setText("Disconnected")
+            this.connectionStatus.setColor("#ffaaaa")
+        })
+
+        this.socket.on("reconnect_attempt", () => {
+            this.connectionStatus.setText("Reconnecting...")
+            this.connectionStatus.setColor("#fff2a6")
         })
 
         this.socket.on("world:state", (world) => {
@@ -125,9 +139,19 @@ class FarmScene extends Phaser.Scene {
     addPlayer(data) {
         if (this.players.has(data.id)) return
 
-        const body = this.add.circle(0, 0, 14, data.color)
+        const body = this.add.container(0, 0)
 
-        body.setStrokeStyle(3, 0xffffff)
+        const shadow = this.add.ellipse(0, 12, 25, 10, 0x000000, 0.2)
+
+        const legs = this.add.rectangle(0, 9, 12, 10, 0x51402f)
+
+        const clothes = this.add.rectangle(0, 1, 19, 17, 0x477cbd)
+
+        const head = this.add.circle(0, -12, 9, 0xf0c69b)
+
+        const hat = this.add.rectangle(0, -20, 23, 6, 0xd9aa54)
+
+        body.add([shadow, legs, clothes, head, hat])
 
         const name = this.add.text(0, -30, data.name, { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 4}).setOrigin(0.5)
 
