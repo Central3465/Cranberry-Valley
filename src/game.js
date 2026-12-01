@@ -147,6 +147,70 @@ class FarmScene extends Phaser.Scene {
         this.events.once("shutdown", () => {
             this.socket.disconnect()
         })
+
+        this.chatLog = []
+        this.chatMaxLines = 6
+
+        this.chatText = this.add.text(16, 490, "", { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 3, lineSpacing: 3, wordWrap: { width: 400}}).setDepth(20)
+
+        this.chatInput = this.add.text(16, 600, "", { fontSize: "14px", fontFamily: "Arial", color: "#ffffff", backgroundColor: "#31513b", padding: { x: 8, y: 6}}).setDepth(20).setVisible(false)
+
+        this.chatTyping = false
+        this.chatBuffer = ""
+
+        this.refreshChatLog = () => {
+            this.chatText.setText(this.chatLog.slice(-this.chatMaxLines).join("\n"))
+        }
+
+        this.appendChat = (line) => {
+            this.chatLog.push(line)
+            if (this.chatLog.length > 50) this.chatLog.shift()
+            this.refreshChatLog()
+        }
+
+        this.input.keyboard.on("keydown-ENTER", () => {
+            if (!this.chatTyping) {
+                this.chatTyping = false
+                this.chatBuffer = ""
+                this.chatInput.setText("").setVisible(true)
+                return
+            }
+
+            const text = this.chatBuffer.trim()
+            this.chatTyping = false
+            this.chatInput.setVisible(false)
+            this.chatBuffer = ""
+
+            if (text && this.socket.connected) {
+                this.socket.emit("chat:message", text)
+            }
+        })
+
+        this.input.keyboard.on("keydown-ESC", () => {
+            if (!this.chatTyping) return
+            this.chatTyping = false
+            this.chatBuffer = ""
+            this.chatInput.setVisible(false)
+        })
+
+        this.input.keyboard.on("keydown", (event) => {
+            if (!this.chatTyping) return
+
+            if (event.key === "Backspace") {
+                this.chatBuffer = this.chatBuffer.slice(0, -1)
+            } else if (event.key === "Enter" || event.key === "Escape") {
+                return
+            } else if (event.key.length === 1 && this.chatBuffer.length < 80) {
+                this.chatBuffer += event.key
+            }
+
+            this.chatInput.setText("> " + this.chatBuffer)
+        })
+
+        this.socket.on("chat:message", ({ id, name, text }) => {
+            const prefix = id === this.localId ? "You" : name
+            this.appendChat(`${prefix}: ${text}`)
+        })
     }
 
     addPlayer(data) {
@@ -186,6 +250,8 @@ class FarmScene extends Phaser.Scene {
         if (!this.localPlayer || !this.socket.connected) {
             return
         }
+
+        if (this.chatTyping) return // freeze movement whilst chatting
 
         let vx = 0
         let vy = 0

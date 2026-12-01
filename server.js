@@ -22,6 +22,8 @@ const PORT = process.env.PORT || 3000
 const WORLD = { width: 960, height: 640 }
 const MAX_PLAYERS = 10
 const MAX_STEP = 30 // max distance a player may move per update
+const MAX_CHAT_LENGTH = 80
+const CHAT_COOLDOWN_MS = 750
 
 io.on("connection", (socket) => {
     console.log(`Player connected: ${socket.id}`)
@@ -71,9 +73,6 @@ io.on("connection", (socket) => {
         const dy = targetY - player.y
         const dist = Math.hypot(dx, dy)
 
-        // Basic movement validation: cap how far a single update can move the player.
-        // Clamping the step (instead of rejecting it) keeps the server from getting
-        // stuck behind a client that moved too far in one update (e.g. after a lag spike).
         if (dist > MAX_STEP) {
             const scale = MAX_STEP / dist
             player.x += dx * scale
@@ -96,6 +95,20 @@ io.on("connection", (socket) => {
         socket.broadcast.emit("player:left", socket.id)
 
         console.log(`Player disconnected: ${socket.id}`)
+    })
+
+    socket.on("chat:message", (rawText) => {
+        const player = players.get(socket.id)
+        if (!player) return
+
+        const text = typeof rawText === "string" ? rawText.trim().slice(0, MAX_CHAT_LENGTH) : ""
+        if (!text) return
+
+        const now = Date.now()
+        if (now - (socket.lastChatAt || 0) < CHAT_COOLDOWN_MS) return
+        socket.lastChatAt = now
+
+        io.emit("chat:message", { id: player.id, name: player.name, text})
     })
 })
 
