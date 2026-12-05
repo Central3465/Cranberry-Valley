@@ -33,12 +33,14 @@ export function createBotManager({ io, players, plots, onPlant}) {
     const timers = new Set()
 
     let nextBotId = 1
+    let awake = false
 
     const schedule = (fn, minMs, maxMs) => {
+        if (!awake) return null
         const delay = minMs + Math.random() * (maxMs - minMs)
         const t = setTimeout(() => {
             timers.delete(t)
-            fn()
+            if (awake) fn()
         }, delay)
         timers.add(t)
         return t
@@ -52,6 +54,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
     })
 
     function botSay(bot) {
+        if (!awake) return
         const text = pick(BOT_CHAT)
         const now = Date.now()
         if (now - (bot.lastChatAt || 0) < 750) return
@@ -65,6 +68,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     function botTryPlant(bot) {
+        if (!awake) return
         const empties = plots.filter((p) => p.crop === null)
         if (!empties.length) return
         const plot = pick(empties)
@@ -84,6 +88,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     function botMoveTowards(bot, tx, ty) {
+        if (!awake) return
         const dx = tx - bot.x
         const dy = ty - bot.y
         const dist = Math.hypot(dx, dy)
@@ -102,6 +107,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     function botWander(bot) {
+        if (!awake) return
         const spawn = randomSpawn() // choose random destination
         bot.targetX = spawn.x
         bot.targetY = spawn.y
@@ -122,6 +128,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     function spawnBot() {
+        if (!awake) return null
         const id = botId()
         const spawn = randomSpawn()
         const bot = {
@@ -142,7 +149,7 @@ export function createBotManager({ io, players, plots, onPlant}) {
         schedule(() => botSay(bot), 2000, 6000)
 
         const loop = () => {
-            if (!bots.has(bot.id)) return
+            if (!awake || !bots.has(bot.id)) return
             if (Math.random() < 0.5) botSay(bot)
             else botTryPlant(bot)
             schedule(loop, 5000, 120000)
@@ -164,23 +171,32 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     function refill() {
+        if (!awake) return
         while (players.size < TARGET_POPULATION) {
-            spawnBot()
+            if (!spawnBot()) break
         }
     }
 
     function onRealPlayerJoined() {
+        if (!awake) return
         if (players.size > TARGET_POPULATION || bots.size > 0) {
             removeBot() // make space for humans
         }
     }
 
-    function stop() {
+    function wake() {
+        awake = true
+    }
+
+    function sleep() {
+        awake = false
         timers.forEach((t) => clearTimeout(t))
         timers.clear()
-        bots.forEach((_, id) => { players.delete(id)})
+        bots.forEach((_, id) => {
+            players.delete(id)
+        })
         bots.clear()
     }
 
-    return { refill, onRealPlayerJoined, stop, getBotCount: () => bots.size}
+    return { wake, sleep, refill, onRealPlayerJoined, getBotCount: () => bots.size, isAwake: () => awake}
  }
