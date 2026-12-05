@@ -111,7 +111,7 @@ function plantPlot(player, plotId) {
 
 function harvestPlot(player, plotId) {
     if (!Number.isInteger(plotId)) return { error: "Invalid plot!"}
-    if (plotId < 0 || plotId >= plots.length) return { erorr: "Invalid plot!"}
+    if (plotId < 0 || plotId >= plots.length) return { error: "Invalid plot!"}
 
     const plot = plots[plotId]
 
@@ -297,8 +297,18 @@ io.on("connection", (socket) => {
     })
 })
 
+function sendState(socket) {
+    const player = players.get(socket.id)
+    socket.emit("world:state", { players: Array.from(players.values())})
+    socket.emit("farm:state", plots)
+    socket.emit("inventory:state", player.inventory)
+}
+
 function handleJoin(socket, data) {
-    if (players.has(socket.id)) return
+    if (players.has(socket.id)) {
+        sendState(socket)
+        return
+    }
 
     const humanCount = Array.from(players.values()).filter((p) => !p.isBot).length
     if (humanCount >= MAX_PLAYERS) {
@@ -330,11 +340,9 @@ function handleJoin(socket, data) {
 
     botManager.onRealPlayerJoined()
 
-    socket.emit("world:state", { players: Array.from(players.values())})
-    socket.emit("farm:state", plots)
-    socket.emit("inventory:state", player.inventory)
+    sendState(socket)
 
-    socket.broadcoast.emit("player:joined", player)
+    socket.broadcast.emit("player:joined", player)
 
     if (players.size < MAX_PLAYERS) {
         botManager.refill()
