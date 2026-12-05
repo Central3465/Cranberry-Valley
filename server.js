@@ -24,6 +24,52 @@ const plots = Array.from({ length: 12 }, (_, index) => ({
     stage: "empty"
 }))
 
+const GROWTH_STAGES = {
+    planted: 0,
+    growing: 40000, 
+    mature: 80000
+}
+
+function getCropStage(plot) {
+    if (!plot.crop || !plot.plantedAt) {
+        return "empty"
+    }
+
+    const elapsed = Date.now() - plot.plantedAt
+    if (elapsed >= GROWTH_STAGES.mature) {
+        return "mature"
+    }
+
+    if (elapsed >= GROWTH_STAGES.growing) {
+        return "growing"
+    }
+
+    return "planted"
+}
+
+function updateCropGrowth() {
+    let changed = false
+
+    plots.forEach((plot) => {
+        if (!plot.crop) return
+
+        const newStage = getCropStage(plot)
+
+        if (plot.stage !== newStage) {
+            plot.stage = newStage
+            changed = true
+
+            console.log(`Plot ${plot.id} is now ${newStage}`)
+        }
+    })
+
+    if (changed) {
+        io.emit("farm:state", plots)
+    }
+}
+
+setInterval(updateCropGrowth, 1000)
+
 const PORT = process.env.PORT || 3000
 
 const WORLD = { width: 960, height: 640 }

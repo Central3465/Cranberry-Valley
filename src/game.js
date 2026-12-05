@@ -396,7 +396,13 @@ class FarmScene extends Phaser.Scene {
         if (plot.crop === null) {
             this.interactionText.setText("Press E to plant a cranberry seed")
         } else {
-            this.interactionText.setText("This plot already has a cranberry!")
+            const messages = {
+                planted: "Your cranberry seedling is growing...",
+                growing: "Your cranberry bush is growing!",
+                mature: "Ready to harvest!"
+            }
+
+            this.interactionText.setText(messages[plot.stage] || "Occupied plot")
         }
     }
 
@@ -418,30 +424,66 @@ class FarmScene extends Phaser.Scene {
 
         plot.crop = data.crop
         plot.stage = data.stage
+        plot.plantedAt = data.plantedAt
 
         if (plot.cropSprite) {
             plot.cropSprite.destroy()
             plot.cropSprite = null
         }
 
-        if (data.crop === "cranberry") {
-            const plant = this.add.container(plot.soil.x, plot.soil.y - 2)
+        if (!data.crop) return
 
-            const stem = this.add.rectangle(0, 0, 4, 15, 0x438b43)
+        const plant = this.add.container(plot.soil.x, plot.soil.y - 2)
 
-            const leftLeaf = this.add.ellipse(-7, -4, 12, 7, 0x62bd59).setRotation(-0.5)
+        const stem = this.add.rectangle(0, 0, 4, 15, 0x438b43)
 
-            const rightLeaf = this.add.ellipse(7, -4, 12, 7, 0x62bd59).setRotation(0.5)
+        plant.add(stem)
 
-            plant.add([stem, leftLeaf, rightLeaf])
+        if (data.stage === "planted") {
+            const left = this.add.ellipse(-6, -5, 12, 7, 0x62bd59)
+            const right = this.add.ellipse(6, -5, 12, 7, 0x62bd59)
+            left.setRotation(-0.5)
+            right.setRotation(0.5)
+            plant.add([left, right])
+        } else if (data.stage === "growing") {
+            const leaves = [[-10, -5, -0.5], [10, -5, 0.5], [-7, -13, -0.7], [7, -13, 0.7]]
 
-            plant.setDepth(5)
+            leaves.forEach(([x, y, rotation]) => {
+                const leaf = this.add.ellipse(x, y, 16, 9, 0x398d43)
+                leaf.setRotation(rotation)
+                plant.add(leaf)
+            })
+        } else if (data.stage === "mature") {
+            const leaves = [[-11, -5, -0.5], [11, -5, 0.5], [-9, -14, -0.7], [9, -14, 0.7], [0, -19, 0]]
 
-            plot.cropSprite = plant
+            leaves.forEach(([x, y, rotation]) => {
+                const leaf = this.add.ellipse(x, y, 17, 11, 0x287d39)
+
+                leaf.setRotation(rotation)
+                plant.add(leaf)
+            })
+
+            const berries = [[-7, -7], [8, -9], [0, -16], [-12, -17], [11, -19]]
+
+            berries.forEach(([x, y]) => {
+                const berry = this.add.circle(x, y, 4, 0xc83246)
+
+                berry.setStrokeStyle(1, 0x862536)
+                plant.add(berry)
+            })
         }
 
+        plant.setDepth(5)
+        plot.cropSprite = plant
+
         if (this.selectedPlot === data.id) {
-            this.interactionText.setText("Cranberry seed planted successfully!")
+            const labels = {
+                planted: "Cranberry seedling",
+                growing: "Cranberries are growing!",
+                mature: "Cranberries are ready to harvest"
+            }
+
+            this.interactionText.setText(labels[data.stage] || "Cranberry crop")
         }
     }
 }
