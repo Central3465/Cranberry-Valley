@@ -72,12 +72,16 @@ class FarmScene extends Phaser.Scene {
         this.plantKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E)
 
         this.plantKey.on("down", () => {
-            this.plantCrop()
+            this.interactWithPlot()
         })
 
         this.add.text(24, 20, "Cranberry Valley", { fontSize: "26px", fontFamily: "Arial", fontStyle: "bold", color: "#ffffff", stroke: "#31513b", strokeThickness: 5})
 
         this.playerCount = this.add.text(26, 56, "Connecting...", { fontSize: "14px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3})
+
+        this.add.rectangle(800, 42, 300, 46, 0x31513b, 0.9).setDepth(19)
+
+        this.inventoryText = this.add.text(670, 29, "Cranberries: 0", { fontSize: "17px", fontFamily: "Arial", color: "#ffffff", fontStyle: "bold"}).setDepth(20)
 
         this.add.text(480, 610, "WASD / Arrow Keys to move", { fontSize: "13px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3}).setOrigin(0.5)
 
@@ -180,6 +184,14 @@ class FarmScene extends Phaser.Scene {
 
         this.socket.on("server:full", () => {
             this.playerCount.setText("Farm is full! Try again later!")
+        })
+
+        this.socket.on("inventory:state", (inventory) => {
+            this.inventoryText.setText(`Cranberries: ${inventory.cranberries}`)
+        })
+
+        this.socket.on("farm:harvested", ({ amount }) => {
+            this.showNotification(`${amount} cranberries harvested!`)
         })
 
         this.events.once("shutdown", () => {
@@ -386,7 +398,7 @@ class FarmScene extends Phaser.Scene {
         if (!plot) return
 
         this.plots.forEach((item) => {
-            item.soil.setStrokeStyle(2, 0x604027) // remove prev selection highlight
+            item.soil.setStrokeStyle(2, 0x604027)
         })
 
         this.selectedPlot = id
@@ -394,27 +406,33 @@ class FarmScene extends Phaser.Scene {
         plot.soil.setStrokeStyle(3, 0xffe477)
 
         if (plot.crop === null) {
-            this.interactionText.setText("Press E to plant a cranberry seed")
+            this.interactionText.setText("Press E to plant a cranberry seed!")
         } else {
             const messages = {
-                planted: "Your cranberry seedling is growing...",
-                growing: "Your cranberry bush is growing!",
-                mature: "Ready to harvest!"
+                planted: "Cranberry seedling is growning...",
+                growing: "Cranberries are growing!",
+                mature: "Press E to harvest cranberries"
             }
 
             this.interactionText.setText(messages[plot.stage] || "Occupied plot")
         }
     }
 
-    plantCrop() {
-        if (this.chatTyping) return // typing "e" in chat must not plant
+    interactWithPlot() {
+        if (this.chatTyping) return
         if (this.selectedPlot === null) return
 
         const plot = this.plots[this.selectedPlot]
 
-        if (!plot || plot.crop !== null) return
+        if (!plot) return
 
-        this.socket.emit("farm:plant", this.selectedPlot)
+        if (plot.crop === null) {
+            this.socket.emit("farm:plant", this.selectedPlot)
+        } else if (plot.stage === "mature") {
+            this.socket.emit("farm:harvest", this.selectedPlot)
+        } else {
+            this.interactionText.setText("These cranberries are still growing!")
+        }
     }
 
     updatePlot(data) {
@@ -431,7 +449,16 @@ class FarmScene extends Phaser.Scene {
             plot.cropSprite = null
         }
 
-        if (!data.crop) return
+        if (!data.crop) {
+            plot.stage = "empty"
+            plot.plantedAt = null
+
+            if (this.selectedPlot === data.id) {
+                this.interactionText.setText("Harvest complete! Press E to plant again!")
+            }
+
+            return
+        }
 
         const plant = this.add.container(plot.soil.x, plot.soil.y - 2)
 

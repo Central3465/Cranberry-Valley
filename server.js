@@ -103,6 +103,58 @@ function plantPlot(player, plotId) {
     return { ok: true }
 }
 
+function harvestPlot(player, plotId) {
+    if (!Number.isInteger(plotId)) {
+        return { error: "Invalid plot!"}
+    }
+
+    if (plotId < 0 || plotId >= plots.length) {
+        return { error: "Invalid plot!"}
+    }
+
+    const plot = plots[plotId]
+
+    if (!plot.crop) {
+        return { error: "There's nothing to harvest!"}
+    }
+
+    const currentStage = getCropStage(plot)
+
+    if (currentStage !== "mature") {
+        if (plot.stage !== currentStage) {
+            plot.stage = currentStage
+            io.emit("farm:plotUpdated", { ...plot})
+        }
+
+        return { error: "These cranberries aren't ready yet!"}
+    }
+
+    const col = plotId % 4
+    const row = Math.floor(plotId / 4)
+    const plotX = 360 + col * 80
+    const plotY = 340 + row * 75
+
+    const distance = Math.hypot(player.x - plotX, player.y - plotY)
+
+    if (distance > 65) {
+        return { error: "Get closer to harvest!"}
+    }
+
+    const amount = 5
+
+    player.inventory.cranberries += amount
+
+    plot.crop = null
+    plot.plantedAt = null
+    plot.stage = "empty"
+
+    io.emit("farm:plotUpdated", { ...plot })
+
+    console.log(`${player.name} harvested ${amount} cranberries from plot ${plotId}`)
+
+    return { ok: true, amount}
+}
+
 const botManager = createBotManager({
     io, players, plots, onPlant: (bot, plotId) => plantPlot(bot, plotId)
 })
@@ -135,7 +187,10 @@ io.on("connection", (socket) => {
             name,
             x: 480,
             y: 180,
-            color
+            color,
+            inventory: {
+                cranberries: 0
+            }
         }
 
         players.set(socket.id, player)
@@ -147,6 +202,8 @@ io.on("connection", (socket) => {
         })
 
         socket.emit("farm:state", plots)
+
+        socket.emit("inventory:state", player.inventory)
 
         socket.broadcast.emit("player:joined", player)
 
@@ -219,6 +276,25 @@ io.on("connection", (socket) => {
         if (result.error) {
             socket.emit("farm:error", result.error)
         }
+    })
+
+    socket.on("farm:harvest", (plotId) => {
+        const player = players.get(socket.id)
+        if (!player) return
+
+        const result = harvestPlot(player, plotId)
+
+        if (result.error) {
+            socket.emit("farm:error", result.error)
+            return
+        }
+
+        socket.emit("inventory:state", player.inventory)
+
+        socket.emit("farm:harvested", {
+            plotId,
+            amount: result.amount
+        })
     })
 })
 
