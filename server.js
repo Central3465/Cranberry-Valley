@@ -3,6 +3,7 @@ import { createServer } from "http"
 import { Server } from "socket.io"
 import path from "path"
 import { fileURLToPath } from "url"
+import { createBotManager } from "./bot.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -78,13 +79,42 @@ const MAX_STEP = 30 // max distance a player may move per update
 const MAX_CHAT_LENGTH = 80
 const CHAT_COOLDOWN_MS = 750
 
+function plantPlot(player, plotId) {
+    if (!Number.isInteger(plotId)) return { error: "Invalid plot"}
+    if (plotId < 0 || plotId >= plots.length) return { error: "Invalid plot"}
+
+    const plot = plots[plotId]
+    if (plot.crop !== null) return { error: "This plot is already occupied!"}
+
+    const col = plotId % 4
+    const row = Math.floor(plotId / 4)
+    const plotX = 360 + col * 80
+    const plotY = 340 + row * 75
+    const distance = Math.hypot(player.x - plotX, player.y - plotY)
+
+    if (distance > 65) return { error: "You need to get closer to this plot!"}
+
+    plot.crop = "cranberry"
+    plot.plantedAt = Date.now()
+    plot.stage = "planted"
+
+    io.emit("farm:plotUpdated", plot)
+    console.log(`${player.name} planted cranberries in plot ${plotId}`)
+    return { ok: true }
+}
+
+const botManager = createBotManager({
+    io, players, plots, onPlant: (bot, plotId) => plantPlot(bot, plotId)
+})
+
 io.on("connection", (socket) => {
     console.log(`Player connected: ${socket.id}`)
 
     socket.on("player:join", (data) => {
         if (players.has(socket.id)) return // already joined
 
-        if (players.size >= MAX_PLAYERS) {
+        const humanCount = Array.from(players.values()).filter((p) => !p.isBot).length
+        if (humanCount >= MAX_PLAYERS) {
             socket.emit("server:full")
             socket.disconnect(true)
             return
@@ -110,7 +140,8 @@ io.on("connection", (socket) => {
 
         players.set(socket.id, player)
 
-        // Send the full roster (including this player) to the joiner
+        botManager.onRealPlayerJoined()
+
         socket.emit("world:state", {
             players: Array.from(players.values())
         })
@@ -118,6 +149,10 @@ io.on("connection", (socket) => {
         socket.emit("farm:state", plots)
 
         socket.broadcast.emit("player:joined", player)
+
+        if (players.size < MAX_PLAYERS) {
+            botManager.refill()
+        }
 
         console.log(`${name} joined Cranberry Valley`)
     })
@@ -158,6 +193,8 @@ io.on("connection", (socket) => {
         socket.broadcast.emit("player:left", socket.id)
 
         console.log(`Player disconnected: ${socket.id}`)
+
+        botManager.refill()
     })
 
     socket.on("chat:message", (rawText) => {
@@ -176,42 +213,17 @@ io.on("connection", (socket) => {
 
     socket.on("farm:plant", (plotId) => {
         const player = players.get(socket.id)
-
         if (!player) return
 
-        if (!Number.isInteger(plotId)) return
-        if (plotId < 0 || plotId >= plots.length) return
-
-        const plot = plots[plotId]
-
-        const col = plotId % 4
-        const row = Math.floor(plotId / 4)
-
-        const plotX = 360 + col * 80
-        const plotY = 340 + row * 75
-
-        const distance = Math.hypot(player.x - plotX, player.y - plotY) // player must be close to plot
-
-        if (distance > 65) {
-            socket.emit("farm:error", "You need to get closer to this plot!")
-            return
+        const result = plantPlot(player, plotId)
+        if (result.error) {
+            socket.emit("farm:error", result.error)
         }
-
-        if (plot.crop !== null) {
-            socket.emit("farm:error", "This plot is already occupied!")
-            return
-        }
-
-        plot.crop = "cranberry"
-        plot.plantedAt = Date.now()
-        plot.stage = "planted"
-
-        io.emit("farm:plotUpdated", plot)
-
-        console.log(`${player.name} planted cranberries in plot ${plotId}`)
     })
 })
 
 httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Cranberry Valley server running on port ${PORT}`)
+
+    botManager.refill()
 })
