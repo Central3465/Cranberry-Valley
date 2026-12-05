@@ -17,6 +17,13 @@ app.use(express.static(path.join(__dirname, "dist")))
 
 const players = new Map()
 
+const plots = Array.from({ length: 12 }, (_, index) => ({
+    id: index,
+    crop: null,
+    plantedAt: null,
+    stage: "empty"
+}))
+
 const PORT = process.env.PORT || 3000
 
 const WORLD = { width: 960, height: 640 }
@@ -61,6 +68,8 @@ io.on("connection", (socket) => {
         socket.emit("world:state", {
             players: Array.from(players.values())
         })
+
+        socket.emit("farm:state", plots)
 
         socket.broadcast.emit("player:joined", player)
 
@@ -117,6 +126,43 @@ io.on("connection", (socket) => {
         socket.lastChatAt = now
 
         io.emit("chat:message", { id: player.id, name: player.name, color: player.color, text})
+    })
+
+    socket.on("farm:plant", (plotId) => {
+        const player = players.get(socket.id)
+
+        if (!player) return
+
+        if (!Number.isInteger(plotId)) return
+        if (plotId < 0 || plotId >= plots.length) return
+
+        const plot = plots[plotId]
+
+        const col = plotId % 4
+        const row = Math.floor(plotId / 4)
+
+        const plotX = 360 + col * 80
+        const plotY = 340 + row * 75
+
+        const distance = Math.hypot(player.x - plotX, player.y - plotY) // player must be close to plot
+
+        if (distance > 65) {
+            socket.emit("farm:error", "You need to get closer to this plot!")
+            return
+        }
+
+        if (plot.crop !== null) {
+            socket.emit("farm:error", "This plot is already occupied!")
+            return
+        }
+
+        plot.crop = "cranberry"
+        plot.plantedAt = Date.now()
+        plot.stage = "planted"
+
+        io.emit("farm:plotUpdated", plot)
+
+        console.log(`${player.name} planted cranberries in plot ${plotId}`)
     })
 })
 

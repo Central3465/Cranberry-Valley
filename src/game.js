@@ -15,6 +15,9 @@ class FarmScene extends Phaser.Scene {
         this.playerColor = 0x477cbd // default blue
         this.lastSent = 0
         this.wasMoving = false
+
+        this.plots = []
+        this.selectedPlot = null
     }
 
     create() {
@@ -38,12 +41,39 @@ class FarmScene extends Phaser.Scene {
 
         for (let row = 0; row < 3; row++) {
             for (let col = 0; col < 4; col++) {
+                const id = row * 4 + col
                 const x = 360 + col * 80
                 const y = 340 + row * 75
 
-                this.add.rectangle(x,y,58,48,0x87552f).setStrokeStyle(2, 0x604027)
+                const soil = this.add.rectangle(x, y, 58, 48, 0x87552f).setStrokeStyle(2, 0x604027)
+
+                soil.setInteractive({ useHandCursor: true })
+
+                soil.plotId = id
+                soil.plotX = x
+                soil.plotY = y
+
+                this.plots[id] = {
+                    id,
+                    soil,
+                    crop: null,
+                    cropSprite: null,
+                    stage: "empty"
+                }
+
+                soil.on("pointerdown", () => {
+                    this.selectPlot(id)
+                })
             }
         }
+
+        this.interactionText = this.add.text(480, 540, "Select a soil plot to start farming!", { fontSize: "15px", color: "#ffffff", backgroundColor: "#31513b", padding: { x:12, y: 8}, stroke: "#203b29", strokeThickness: 2}).setOrigin(0.5)
+
+        this.plantKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E)
+
+        this.plantKey.on("down", () => {
+            this.plantCrop()
+        })
 
         this.add.text(24, 20, "Cranberry Valley", { fontSize: "26px", fontFamily: "Arial", fontStyle: "bold", color: "#ffffff", stroke: "#31513b", strokeThickness: 5})
 
@@ -221,6 +251,20 @@ class FarmScene extends Phaser.Scene {
             const square = this.pickSquare(c)
             this.appendChat(`${square} ${prefix}: ${text}`)
         })
+
+        this.socket.on("farm:state", (plots) => {
+            plots.forEach((plot) => {
+                this.updatePlot(plot)
+            })
+        })
+
+        this.socket.on("farm:plotUpdated", (plot) => {
+            this.updatePlot(plot)
+        })
+
+        this.socket.on("farm:error", (message) => {
+            this.interactionText.setText(message)
+        })
     }
 
     // map color to closest coloured square emoji because phaser text object not support bbcode
@@ -334,6 +378,71 @@ class FarmScene extends Phaser.Scene {
         })
 
         this.lastSent = time
+    }
+
+    selectPlot(id) {
+        const plot = this.plots[id]
+
+        if (!plot) return
+
+        this.plots.forEach((item) => {
+            item.soil.setStrokeStyle(2, 0x604027) // remove prev selection highlight
+        })
+
+        this.selectedPlot = id
+
+        plot.soil.setStrokeStyle(3, 0xffe477)
+
+        if (plot.crop === null) {
+            this.interactionText.setText("Press E to plant a cranberry seed")
+        } else {
+            this.interactionText.setText("This plot already has a cranberry!")
+        }
+    }
+
+    plantCrop() {
+        if (this.chatTyping) return // typing "e" in chat must not plant
+        if (this.selectedPlot === null) return
+
+        const plot = this.plots[this.selectedPlot]
+
+        if (!plot || plot.crop !== null) return
+
+        this.socket.emit("farm:plant", this.selectedPlot)
+    }
+
+    updatePlot(data) {
+        const plot = this.plots[data.id]
+
+        if (!plot) return
+
+        plot.crop = data.crop
+        plot.stage = data.stage
+
+        if (plot.cropSprite) {
+            plot.cropSprite.destroy()
+            plot.cropSprite = null
+        }
+
+        if (data.crop === "cranberry") {
+            const plant = this.add.container(plot.soil.x, plot.soil.y - 2)
+
+            const stem = this.add.rectangle(0, 0, 4, 15, 0x438b43)
+
+            const leftLeaf = this.add.ellipse(-7, -4, 12, 7, 0x62bd59).setRotation(-0.5)
+
+            const rightLeaf = this.add.ellipse(7, -4, 12, 7, 0x62bd59).setRotation(0.5)
+
+            plant.add([stem, leftLeaf, rightLeaf])
+
+            plant.setDepth(5)
+
+            plot.cropSprite = plant
+        }
+
+        if (this.selectedPlot === data.id) {
+            this.interactionText.setText("Cranberry seed planted successfully!")
+        }
     }
 }
 
