@@ -89,6 +89,7 @@ class FarmScene extends Phaser.Scene {
 
     create() {
         this.cameras.main.setBackgroundColor("#83b96c")
+        this.players.clear()
 
         const grass = this.add.graphics()
 
@@ -301,4 +302,173 @@ class FarmScene extends Phaser.Scene {
         }
         return best
     }
+
+    addPlayer(data) {
+        const existing = this.players.get(data.id)
+        if (existing) {
+            existing.targetX = data.x
+            existing.targetY = data.y
+            return
+        }
+
+        const body = this.add.container(0,0)
+        const shadow = this.add.ellipse(0, 12, 25, 10, 0x000000, 0.2)
+        const legs = this.add.rectangle(0, 9, 12, 10, 0x51402f)
+        const clothes = this.add.rectangle(0, 1, 19, 17, data.color ?? 0x477cbd)
+        const head = this.add.circle(0, -12, 9, 0xf0c69b)
+        const hat = this.add.rectangle(0, -20, 23, 6, 0xc9aa54)
+        body.add([shadow, legs, clothes, head, hat])
+
+        const name = this.add.text(0, -30, data.name, { fontSize: "13px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 4}).setOrigin(0.5)
+        const container = this.add.container(data.x, data.y, [body, name])
+        container.setDepth(10)
+        container.targetX = data.x
+        container.targetY = data.y
+        this.players.set(data.id, container)
+    }
+
+    updatePlayerCount() {
+        this.playerCount.setText(`Farmers online: ${this.players.size}/10`)
+    }
+
+    update(time, delta) {
+        this.players.forEach((player, id) => {
+            if (id === this.localId) return
+            player.x = Phaser.Math.Linear(player.x, player.targetX, 0.2)
+            player.y = Phaser.Math.Linear(player.y, player.targetY, 0.2)
+        })
+        if (!this.localPlayer || !this.socket.connected) return
+
+        let vx = 0; let vy = 0
+        if (!this.chatTyping) {
+            if (this.cursors.left.isDown || this.keys.A.isDown) vx--
+            if (this.cursors.right.isDown || this.keys.D.isDown) vx++
+            if (this.cursors.up.isDown || this.keys.W.isDown) vy--
+            if (this.cursors.down.isDown || this.keys.S.isDown) vy++
+        }
+
+        if (vx === 0 && vy === 0) {
+            if (this.wasMoving) { this.sendPosition(time); this.wasMoving = false }; return
+        }
+
+        this.wasMoving = true
+        const direction = new Phaser.Math.Vector2(vx, vy).normalize()
+        const speed = 180
+        this.localPlayer.x += direction.x * speed * delta / 1000
+        this.localPlayer.y += direction.y * speed * delta / 1000
+        this.localPlayer.x = Phaser.Math.Clamp(this.localPlayer.x, 20, 940)
+        this.localPlayer.y = Phaser.Math.Clamp(this.localPlayer.y, 20, 620)
+        if (time - this.lastSent > 50) this.sendPosition(time)
+    }
+
+    sendPosition(time) {
+        this.socket.emit("player:move", { x: this.localPlayer.x, y: this.localPlayer.y})
+        this.lastSent = time
+    }
+
+    selectPlot(id) {
+        const plot = this.plots[id]
+        if (!plot) return
+        this.plots.forEach((item) => item.soil.setStrokeStyle(2, 0x604027))
+        this.selectedPlot = id
+        plot.soil.setStrokeStyle(3, 0xffe477)
+
+        if (plot.crop === null) {
+            this.interactionText.setText("Press E to plant a cranberry seed!")
+        } else {
+            const messages = {
+                planted: "Cranberry seedling is growing...",
+                growing: "Cranberries are growing!",
+                mature: "Press E to harvest cranberries"
+            }
+            this.interactionText.setText(messages[plot.stage] || "Occupied plot")
+        }
+    }
+
+    interactWithPlot() {
+        if (this.chatTyping) return
+        if (this.selectedPlot === null) return
+        const plot = this.plots[this.selectedPlot]
+        if (!plot) return
+        if (plot.crop === null) {
+            this.socket.emit("farm:plant", this.selectedPlot)
+        } else if (plot.crop === "mature") {
+            this.socket.emit("farm:harvest", this.selectedPlot)
+        } else {
+            this.interactionText.setText("These cranberries are still growing!")
+        }
+    }
+
+    updatePlot(data) {
+        const plot = this.plots[data.id]
+        if (!plot) return
+        plot.crop = data.crop
+        plot.stage = data.stage
+        plot.plantedAt = data.plantedAt
+
+        if (plot.cropSprite) { plot.cropSprite.destroy(); plot.cropSprite = null}
+
+        if (!data.crop) {
+            plot.stage = "empty"
+            plot.plantedAt = null
+            if (this.selectedPlot === data.id) this.interactionText.setText("Harvest complete! Press E to plant again!")
+            return
+        }
+
+        const plant = this.add.container(plot.soil.x, plot.soil.y - 2)
+        const stem = this.add.rectangle(0, 0, 4, 15, 0x438b43)
+        plant.add(stem)
+
+        if (data.stage === "planted") {
+            const left = this.add.ellipse(-6, -5, 12, 7, 0x62bd59)
+            const right = this.add.ellipse(6, -5, 12, 7, 0x62bd59)
+            left.setRotation(-0.5); right.setRotation(0.5)
+            plant.add([left, right])
+        } else if (data.stage === "growing") {
+            const leaves = [[-10, -5, -0.5], [10, -5, 0.5], [-7, -13, -0.7], [7, -13, 0.7]]
+            leaves.forEach(([x,y,rotation]) => {
+                const leaf = this.add.ellipse(x, y, 16, 9, 0x398d43)
+                leaf.setRotation(rotation)
+                plant.add(leaf)
+            })
+        } else if (data.stage === "mature") {
+            const leaves = [[-11, -5, -0.5], [11, -5, 0.5], [-9, -14, -0.7], [0, -14, 0.7], [0, -19, 0]]
+            leaves.forEach(([x, y, rotation]) => {
+                const leaf = this.add.ellipse(x, y, 17, 11, 0x287d39)
+                leaf.setRotation(rotation)
+                plant.add(leaf)
+            })
+            const berries = [[-7, -7], [8, -9], [0, -16], [-12, -17], [11, -19]]
+            berries.forEach(([x, y]) => {
+                const berry = this.add.circle(x, y, 4, 0xc82346)
+                berry.setStrokeStyle(1, 0x862536)
+                plant.add(berry)
+            })
+        }
+
+        plant.setDepth(5)
+        plot.cropSprite = plant
+
+        if (this.selectedPlot === data.id) {
+            const labels = {
+                planted: "Cranberry seedling", 
+                growing: "Cranberries are growing!",
+                mature: "Cranberries are ready to harvest"
+            }
+            this.interactionText.setText(labels[data.stage] || "Cranberry crop")
+        }
+    }
+}
+
+export function startGame() {
+    new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: "game", 
+        width: 960,
+        height: 640,
+        backgroundColor: "#83b96c",
+        pixelArt: true,
+        scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH},
+        scene: [MenuScene, FarmScene]
+    })
 }
