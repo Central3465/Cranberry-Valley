@@ -147,6 +147,33 @@ function harvestPlot(player, plotId) {
     return { ok: true, amount}
 }
 
+function sellCranberries(player) {
+    const MARKET = { x: 150, y: 360}
+    const SELL_PRICE = 2
+
+    const distance = Math.hypot(player.x - MARKET.x, player.y - MARKET.y)
+
+    if (distance > 75) {
+        return { error: "You need to visit the market!"}
+    }
+
+    const amount = player.inventory.cranberries
+
+    if (amount <= 0) {
+        return { error: "You don't have any cranberries to sell!"}
+    }
+
+    const earnings = amount * SELL_PRICE
+
+    player.inventory.cranberries = 0
+
+    player.inventory.coins += earnings
+
+    console.log(`${player.name} sold ${amount} cranberries for ${earnings} coins`)
+
+    return { ok: true, amount, earnings}
+}
+
 const botManager = createBotManager({
     io, players, plots: { filter: (fn) => plots.filter(fn), get length() { return plots.length }}, onPlant: (bot, plotId) => plantPlot(bot, plotId)
 })
@@ -295,6 +322,27 @@ io.on("connection", (socket) => {
         socket.emit("inventory:state", player.inventory)
         socket.emit("farm:harvest", { plotId, amount: result.amount})
     })
+
+    socket.on("market:sell", () => {
+        if (!serverAwake) return
+
+        const player = players.get(socket.id)
+        if (!player) return
+
+        const result = sellCranberries(player)
+
+        if (result.error) {
+            socket.emit("farm:error", result.error)
+            return
+        }
+
+        socket.emit("inventory:state", player.inventory)
+
+        socket.emit("market:sold", {
+            amount: result.amount,
+            earnings: result.earnings
+        })
+    })
 })
 
 function sendState(socket) {
@@ -333,7 +381,10 @@ function handleJoin(socket, data) {
         x: 480,
         y: 180,
         color,
-        inventory: { cranberries: 0}
+        inventory: {
+            cranberries: 0,
+            coins: 0
+        }
     }
 
     players.set(socket.id, player)
