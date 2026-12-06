@@ -129,11 +129,27 @@ export function createBotManager({ io, players, plots, onPlant}) {
 
     function spawnBot() {
         if (!awake) return null
+
+        const usedNames = new Set(Array.from(bots.values()).map((b) => b.name))
+        const freeNames = BOT_NAMES.filter((n) => !usedNames.has(n))
+
+        let name
+        if (freeNames.length > 0) {
+            name = pick(freeNames)
+        } else {
+            let suffix = 2
+            name = `${pick(BOT_NAMES)} ${suffix}`
+            while (usedNames.has(name)) {
+                suffix++
+                name = `${pick(BOT_NAMES)} ${suffix}`
+            }
+        }
+
         const id = botId()
         const spawn = randomSpawn()
         const bot = {
             id,
-            name: pick(BOT_NAMES),
+            name,
             color: pick(BOT_COLOURS),
             x: spawn.x,
             y: spawn.y,
@@ -199,4 +215,4 @@ export function createBotManager({ io, players, plots, onPlant}) {
     }
 
     return { wake, sleep, refill, onRealPlayerJoined, getBotCount: () => bots.size, isAwake: () => awake}
- }
+}

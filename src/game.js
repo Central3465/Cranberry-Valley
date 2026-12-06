@@ -158,7 +158,30 @@ class FarmScene extends Phaser.Scene {
 
         this.connectionStatus = this.add.text(26, 82, "Connecting...", { fontSize: "13px", color: "#fff2a6", stroke: "#31513b", strokeThickness: 3})
 
+        this.weatherText = this.add.text(24, 112, "Sunny", { fontSize: "15px", fontFamily: "Arial", color: "#ffffff", stroke: "#31513b", strokeThickness: 3})
+
+        this.priceText = this.add.text(24, 136, "Price: 2", { fontSize: "13px", fontFamily: "Arial", color: "#fff2a6", stroke: "#31513b", strokeThickness: 3})
+
+        this.leaderboardBg = this.add.rectangle(850, 120, 190, 120, 0x31513b, 0.85).setDepth(19)
+        this.leaderboardTitle = this.add.text(765, 68, "Top Farmers", { fontSize: "13px", fontFamily: "Arial", color: "#ffe477", fontStyle: "bold"}).setDepth(20)
+        this.leaderboardText = this.add.text(765, 88, "", { fontSize: "11px", fontFamily: "Arial", color: "#ffffff", lineSpacing: 3}).setDepth(20)
+
         this.socket = this.inheritedSocket ?? io(SERVER_URL)
+
+        this.socket.on("weather:state", (w) => {
+            this.weatherText.setText(`${w.icon} ${w.name}`)
+            if (w.key === "rainy") this.cameras.main.setBackgroundColor("#6e8fae")
+            else if (w.key === "stormy") this.cameras.main.setBackgroundColor("#4a5a6b")
+            else this.cameras.main.setBackgroundColor("#83b96c")
+        })
+
+        this.socket.on("market:price", ({ price }) => {
+            this.priceText.setText(`Price: ${price}`)
+        })
+
+        this.socket.on("leaderboard:state", (board) => {
+            this.leaderboardText.setText(board.length ? board.map((e, i) => `${i+1}. ${e.name.slice(0, 10)} - ${e.coins}c`).join("\n") : "No farmers yet")
+        })
 
         this.socket.on("connect", () => {
             this.connectionStatus.setText("Connected")
