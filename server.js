@@ -38,7 +38,8 @@ function persistEconomies() {
             if (player.isBot) continue
             snapshot[player.name] = {
                 cranberries: player.inventory.cranberries,
-                coins: player.inventory.coins
+                coins: player.inventory.coins,
+                seeds: player.inventory.seeds
             }
         }
         // keep old saved for offline players
@@ -213,6 +214,15 @@ function plantPlot(player, plotId) {
 
     if (distance > 65) return { error: "You need to get closer to this plot!"}
 
+    if (!player.isBot && player.inventory.seeds <= 0) {
+        return { error: "You need more seeds! Visit the market!"}
+    }
+
+    if (!player.isBot) {
+        player.inventory.seeds--
+        persistEconomies()
+    }
+
     plot.crop = "cranberry"
     plot.plantedAt = Date.now()
     plot.stage = "planted"
@@ -280,6 +290,29 @@ function sellCranberries(player) {
     persistEconomies()
     console.log(`${player.name} sold ${amount} cranberries for ${earnings} coins (price=${marketPrice})`)
     return { ok: true, amount, earnings}
+}
+
+function buySeeds(player) {
+    const MARKET = { x: 150, y: 360 }
+    const distance = Math.hypot(player.x - MARKET.x, player.y - MARKET.y)
+
+    if (distance > 75) {
+        return { error: "You need to visit the market!"}
+    }
+
+    const COST = 10
+    const AMOUNT = 5
+
+    if (player.inventory.coins < COST) {
+        return { error: "You need 10 coins to buy seeds!"}
+    }
+
+    player.inventory.coins -= COST
+    player.inventory.seeds += AMOUNT
+
+    persistEconomies()
+
+    return { ok: true, amount: AMOUNT, cost: COST}
 }
 
 const botManager = createBotManager({
@@ -456,6 +489,23 @@ io.on("connection", (socket) => {
             earnings: result.earnings
         })
     })
+
+    socket.on("market:buySeeds", () => {
+        if (!serverAwake) return
+
+        const player = players.get(socket.id)
+        if (!player) return
+
+        const result = buySeeds(player)
+
+        if (result.error) {
+            socket.emit("farm:error", result.error)
+            return
+        }
+
+        socket.emit("inventory:state", player.inventory)
+        socket.emit("market:seedsBought", result)
+    })
 })
 
 function sendState(socket) {
@@ -491,7 +541,7 @@ function handleJoin(socket, data) {
         color = rawColor
     }
 
-    const saved = (Object.hasOwn(savedEconomies, name) && savedEconomies[name]) || { cranberries: 0, coins: 0}
+    const saved = (Object.hasOwn(savedEconomies, name) && savedEconomies[name]) || { cranberries: 0, coins: 0, seeds: 5}
 
     const player = {
         id: socket.id,
@@ -501,7 +551,8 @@ function handleJoin(socket, data) {
         color,
         inventory: {
             cranberries: saved.cranberries,
-            coins: saved.coins
+            coins: saved.coins,
+            seeds: saved.seeds ?? 5
         }
     }
 

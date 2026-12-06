@@ -96,7 +96,7 @@ class FarmScene extends Phaser.Scene {
 
         this.add.text(150, 355, "Market", { fontSize: "17px", fontFamily: "Arial", fontStyle: "bold", color: "#ffffff"}).setOrigin(0.5)
 
-        this.add.text(150, 415, "Press F to sell", { fontSize: "12px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3}).setOrigin(0.5)
+        this.add.text(150, 415, "F: Sell | B: Buy 5 seeds (10c)", { fontSize: "12px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3}).setOrigin(0.5)
 
         const grass = this.add.graphics()
 
@@ -136,7 +136,7 @@ class FarmScene extends Phaser.Scene {
         this.playerCount = this.add.text(26, 56, "Connecting...", { fontSize: "14px", color: "#ffffff",  stroke: "#31513b", strokeThickness: 3})
 
         this.add.rectangle(800, 42, 300, 46, 0x31513b, 0.9).setDepth(19)
-        this.inventoryText = this.add.text(670, 29, `🍒 0   🪙 0`, { fontSize: "17px", fontFamily: "Arial", color: "#ffffff", fontStyle: "bold"}).setDepth(20)
+        this.inventoryText = this.add.text(670, 29, `🍒0   🪙0   🌱5`, { fontSize: "17px", fontFamily: "Arial", color: "#ffffff", fontStyle: "bold"}).setDepth(20)
 
         this.add.text(480, 610, "WASD / Arrow Keys to move", { fontSize: "13px", color: "#ffffff", stroke: "#31513b", strokeThickness: 3}).setOrigin(0.5)
 
@@ -149,6 +149,13 @@ class FarmScene extends Phaser.Scene {
             if (!this.socket.connected) return
 
             this.socket.emit("market:sell")
+        })
+
+        this.buySeedsKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B)
+        this.buySeedsKey.on("down", () => {
+            if (this.chatTyping || !this.socket.connected) return
+
+            this.socket.emit("market:buySeeds")
         })
 
         this.showNotification = (message) => {
@@ -256,7 +263,7 @@ class FarmScene extends Phaser.Scene {
         })
 
         this.socket.on("inventory:state", (inventory) => {
-            this.inventoryText.setText(`🍒 ${inventory.cranberries}  🪙 ${inventory.coins}`)
+            this.inventoryText.setText(`🍒 ${inventory.cranberries}  🪙 ${inventory.coins}  🌱${inventory.seeds}`)
         })
 
         this.socket.on("farm:harvest", ({ amount }) => {
@@ -265,6 +272,10 @@ class FarmScene extends Phaser.Scene {
 
         this.socket.on("market:sold", ({ amount, earnings }) => {
             this.showNotification(`Sold ${amount} cranberries for ${earnings} coins`)
+        })
+
+        this.socket.on("market:seedsBought", ({ amount, cost }) => {
+            this.showNotification(`Bought ${amount} seeds for ${cost} coins!`)
         })
 
         this.events.once("shutdown", () => {
